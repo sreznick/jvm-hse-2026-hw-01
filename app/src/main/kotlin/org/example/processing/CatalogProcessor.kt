@@ -24,6 +24,7 @@ class CatalogProcessor(
 
         val products = mutableListOf<Product>()
         val errors = mutableListOf<ProcessingError>()
+        val seenIds = mutableSetOf<Int>()
 
         for (record in records) {
             if (record.error != null) {
@@ -31,7 +32,16 @@ class CatalogProcessor(
                 continue
             }
             try {
-                products += mapper.map(record.fields)
+                val product = mapper.map(record.fields)
+                if (!seenIds.add(product.id)) {
+                    errors += ProcessingError(
+                        record.lineNumber,
+                        ErrorKind.VALIDATION,
+                        "Дублирующийся идентификатор товара '${product.id}'",
+                    )
+                    continue
+                }
+                products += product
             } catch (ex: RowProcessingException) {
                 errors += ProcessingError(record.lineNumber, ex.kind, ex.message)
             }

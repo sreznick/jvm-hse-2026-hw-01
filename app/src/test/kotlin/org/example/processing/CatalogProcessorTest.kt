@@ -103,4 +103,49 @@ class CatalogProcessorTest {
         val error = processor.process(csv).errors.single()
         assertEquals(ErrorKind.VALIDATION, error.kind)
     }
+
+    @Test
+    fun `rejects NaN and Infinity in numeric extras`() {
+        val csv = """
+            id,name,type,price,weight,vehicle,extra
+            1,Oil,oil,100руб,1kg,PASSENGER,volume=NaN
+            2,Tire,tire,100руб,1kg,PASSENGER,diameter=Infinity
+        """.trimIndent()
+        val result = processor.process(csv)
+        assertEquals(0, result.products.size)
+        assertEquals(2, result.errors.size)
+        assertEquals(ErrorKind.PARSE, result.errors[0].kind)
+        assertEquals(ErrorKind.PARSE, result.errors[1].kind)
+    }
+
+    @Test
+    fun `rejects overflow in price, converted price, and weight`() {
+        val hugeNumber = "9".repeat(400)
+        val convertOverflow = "1" + "0".repeat(307)
+        val csv = """
+            id,name,type,price,weight,vehicle,extra
+            1,Oil,${"oil"},${hugeNumber}руб,1kg,PASSENGER,
+            2,Oil2,${"oil"},${convertOverflow}$,1kg,PASSENGER,
+            3,Oil3,${"oil"},100руб,${hugeNumber}kg,PASSENGER,
+        """.trimIndent()
+        val result = processor.process(csv)
+        assertEquals(0, result.products.size)
+        assertEquals(3, result.errors.size)
+        assertTrue(result.errors.all { it.kind == ErrorKind.VALIDATION })
+    }
+
+    @Test
+    fun `rejects duplicate product id as validation error`() {
+        val csv = """
+            id,name,type,price,weight,vehicle,extra
+            1,First,oil,100руб,1kg,PASSENGER,volume=1
+            1,Duplicate,tire,200руб,2kg,TRUCK,diameter=16
+        """.trimIndent()
+        val result = processor.process(csv)
+        assertEquals(1, result.products.size)
+        assertEquals("First", result.products.single().name)
+        val error = result.errors.single()
+        assertEquals(2, error.lineNumber)
+        assertEquals(ErrorKind.VALIDATION, error.kind)
+    }
 }

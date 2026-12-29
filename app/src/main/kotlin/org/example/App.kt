@@ -6,8 +6,9 @@ import java.io.File
 import kotlin.system.exitProcess
 
 fun main(args: Array<String>) {
-    val inputPath = args.getOrNull(0) ?: "input.csv"
-    val content = readInput(inputPath) ?: run {
+    val explicitPath = args.getOrNull(0)
+    val inputPath = explicitPath ?: "input.csv"
+    val content = readInput(inputPath, allowBundledFallback = (explicitPath == null)) ?: run {
         System.err.println("Файл не найден: $inputPath")
         System.err.println("Укажите путь: <input.csv> [json|xml|txt] [output]")
         exitProcess(1)
@@ -34,16 +35,23 @@ fun main(args: Array<String>) {
     println("Результат сохранен в $outputPath")
 }
 
-fun readInput(path: String): String? {
+fun readInput(path: String, allowBundledFallback: Boolean = false): String? {
+    val directFile = File(path)
+    if (directFile.isFile) {
+        return directFile.readText(Charsets.UTF_8)
+    }
+    if (!allowBundledFallback) {
+        return null
+    }
+
     val candidates = listOf(
-        File(path),
         File("app", path),
-        File("src/main/resources", File(path).name),
-        File("app/src/main/resources", File(path).name),
+        File("src/main/resources", directFile.name),
+        File("app/src/main/resources", directFile.name),
     )
     candidates.firstOrNull { it.isFile }?.let { return it.readText(Charsets.UTF_8) }
 
-    val resourceName = File(path).name
+    val resourceName = directFile.name
     val stream = Thread.currentThread().contextClassLoader.getResourceAsStream(resourceName)
         ?: object {}.javaClass.getResourceAsStream("/$resourceName")
     return stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }

@@ -68,4 +68,111 @@ class ExporterTest {
         assertTrue(text.contains("Сезон: SUMMER"))
         assertTrue(text.contains("Цвет: черный"))
     }
+
+    @Test
+    fun `json exporter escapes control characters and produces valid json`() {
+        val product = Oil(1, "Bad\u0008Name\u0001\u001F\t\"\n", 100.0, 1.0, VehicleType.PASSENGER, 4.0)
+        val json = JsonExporter().export(listOf(product))
+        val parsed = parseJsonArray(json)
+        assertEquals(1, parsed.size)
+        assertEquals("Bad\u0008Name\u0001\u001F\t\"\n", parsed[0]["name"])
+        assertEquals(100.0, parsed[0]["priceRub"])
+    }
+
+    private fun parseJsonArray(json: String): List<Map<String, Any?>> {
+        var idx = 0
+        fun skipWs() {
+            while (idx < json.length && json[idx] in " \t\r\n") idx++
+        }
+        fun parseString(): String {
+            assertEquals('"', json[idx++])
+            val sb = StringBuilder()
+            while (idx < json.length) {
+                val ch = json[idx++]
+                when (ch) {
+                    '"' -> return sb.toString()
+                    '\\' -> {
+                        val esc = json[idx++]
+                        when (esc) {
+                            '"' -> sb.append('"')
+                            '\\' -> sb.append('\\')
+                            '/' -> sb.append('/')
+                            'b' -> sb.append('\b')
+                            'f' -> sb.append('\u000C')
+                            'n' -> sb.append('\n')
+                            'r' -> sb.append('\r')
+                            't' -> sb.append('\t')
+                            'u' -> {
+                                val hex = json.substring(idx, idx + 4)
+                                idx += 4
+                                sb.append(hex.toInt(16).toChar())
+                            }
+                            else -> error("Invalid escape \\$esc")
+                        }
+                    }
+                    else -> {
+                        assertTrue(ch.code >= 0x20, "Unescaped control char: ${ch.code}")
+                        sb.append(ch)
+                    }
+                }
+            }
+            error("Unterminated string")
+        }
+        fun parseNumber(): Double {
+            val start = idx
+            if (json[idx] == '-') idx++
+            while (idx < json.length && json[idx] in "0123456789.eE+-") idx++
+            val raw = json.substring(start, idx)
+            return raw.toDouble().also { assertTrue(it.isFinite()) }
+        }
+        fun parseObject(): Map<String, Any?> {
+            assertEquals('{', json[idx++])
+            skipWs()
+            val map = linkedMapOf<String, Any?>()
+            if (json[idx] == '}') {
+                idx++
+                return map
+            }
+            while (true) {
+                skipWs()
+                val key = parseString()
+                skipWs()
+                assertEquals(':', json[idx++])
+                skipWs()
+                val value: Any? = when (json[idx]) {
+                    '"' -> parseString()
+                    else -> parseNumber()
+                }
+                map[key] = value
+                skipWs()
+                when (json[idx++]) {
+                    ',' -> continue
+                    '}' -> return map
+                    else -> error("Expected ',' or '}'")
+                }
+            }
+        }
+        skipWs()
+        assertEquals('[', json[idx++])
+        skipWs()
+        val list = mutableListOf<Map<String, Any?>>()
+        if (json[idx] == ']') {
+            idx++
+            return list
+        }
+        while (true) {
+            skipWs()
+            list += parseObject()
+            skipWs()
+            when (json[idx++]) {
+                ',' -> continue
+                ']' -> {
+                    skipWs()
+                    assertEquals(json.length, idx)
+                    return list
+                }
+                else -> error("Expected ',' or ']'")
+            }
+        }
+    }
 }

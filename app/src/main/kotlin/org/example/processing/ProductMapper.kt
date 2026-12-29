@@ -58,11 +58,17 @@ class ProductMapper {
         if (name.isEmpty()) {
             throw RowProcessingException(ErrorKind.VALIDATION, "Пустое название товара")
         }
+        if (!parsedPrice.amount.isFinite() || !priceRub.isFinite()) {
+            throw RowProcessingException(ErrorKind.VALIDATION, "Цена должна быть конечным числом")
+        }
         if (parsedPrice.amount < 0) {
             throw RowProcessingException(ErrorKind.VALIDATION, "Цена не может быть отрицательной")
         }
         if (parsedPrice.amount == 0.0) {
             throw RowProcessingException(ErrorKind.VALIDATION, "Цена должна быть положительной")
+        }
+        if (!parsedWeight.amount.isFinite() || !weightKg.isFinite()) {
+            throw RowProcessingException(ErrorKind.VALIDATION, "Вес должен быть конечным числом")
         }
         if (parsedWeight.amount < 0) {
             throw RowProcessingException(ErrorKind.VALIDATION, "Вес не может быть отрицательным")
@@ -103,8 +109,12 @@ class ProductMapper {
 
     private fun parseOptionalDouble(raw: String?, label: String): Double? {
         if (raw == null) return null
-        return raw.toDoubleOrNull()
+        val value = raw.toDoubleOrNull()
             ?: throw RowProcessingException(ErrorKind.PARSE, "$label '$raw' не является числом")
+        if (!value.isFinite()) {
+            throw RowProcessingException(ErrorKind.PARSE, "$label '$raw' не является конечным числом")
+        }
+        return value
     }
 
     private fun parseSeason(raw: String?): String? {
